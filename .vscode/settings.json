@@ -1,0 +1,7 @@
+{
+  "github.copilot.chat.commitMessageGeneration.instructions": [
+    {
+      "text": "Write a Conventional Commit subject using type(scope): summary. Use an imperative verb and keep the subject under 72 characters. Add a blank line and a short body describing the main changes. Include the motivation when it is apparent from the diff. Mention tests only when the changes show them, and do not claim they passed."
+    }
+  ]
+}
