@@ -1,5 +1,17 @@
-export default async function Home() {
-  const response = await fetch(`${process.env.FASTAPI_URL}/health`, {
+import { Suspense } from "react";
+
+export default function Home() {
+  return (
+    <Suspense fallback={<p>Checking API status…</p>}>
+      <ApiHealth />
+    </Suspense>
+  );
+}
+
+
+
+async function ApiHealth() {
+const response = await fetch(`${process.env.FASTAPI_URL}/health`, {
     cache: "no-store",
   });
 

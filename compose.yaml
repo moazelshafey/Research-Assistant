@@ -4,11 +4,55 @@ services:
     environment:
       POSTGRES_DB: paperlens
       POSTGRES_USER: paperlens
-      POSTGRES_PASSWORD: paperlens_dev
-    ports:
-      - "127.0.0.1:5432:5432"
+      POSTGRES_PASSWORD: paperlens
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "paperlens", "-d", "paperlens"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  
+  db-init:
+    image: pgvector/pgvector:pg17
+    depends_on:
+      db:
+        condition: service_healthy 
+    environment:
+      PGPASSWORD: paperlens
+    
+    command:
+      - psql
+      - -h
+      - db
+      - -U
+      - paperlens
+      - -d
+      - paperlens
+      - -v
+      - ON_ERROR_STOP=1
+      - -c 
+      - CREATE EXTENSION IF NOT EXISTS vector;
+    
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://paperlens:paperlens@db:5432/paperlens
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    
+    ports:
+      - "127.0.0.1:8000:8000"
+    
+  frontend:
+    build: ./frontend
+    environment:
+      - FASTAPI_URL=http://backend:8000
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:3000:3000"
 
 volumes:
-  postgres_data:
+  pgdata:
