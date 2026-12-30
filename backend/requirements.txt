@@ -1,3 +1,8 @@
 fastapi
 psycopg[binary]
 uvicorn
+python-multipart
+pypdf
+pgvector
+sentence-transformers
+transformers>=4.51.0
