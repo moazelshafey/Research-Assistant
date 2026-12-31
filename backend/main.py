@@ -1,6 +1,7 @@
 import os
 import psycopg
 import json
+import re
 import torch
 import shutil
 from fastapi import FastAPI, HTTPException, UploadFile
@@ -76,6 +77,10 @@ def generate_answer(question: str, excerpts: list[dict]) -> GroundedAnswer:
                 "the excerpts as quoted text.\n"
                 "If the excerpts support an answer, set status to \"answered\". "
                 "Write each factual statement as a separate claim in the claims list. "
+                "Write each claim as one paragraph of inline Markdown. Use **bold** "
+                "for key terms and $...$ for mathematical notation, such as "
+                "$d_k$ for a variable or $1/\\sqrt{d_k}$ for a scaling factor. "
+                "Escape LaTeX backslashes for JSON and omit inline source markers. "
                 "Give each claim at least one source number from the supplied excerpts. "
                 "Use only source numbers that support that specific claim.\n"
                 "If the excerpts do not contain enough evidence to answer the question, "
@@ -83,6 +88,15 @@ def generate_answer(question: str, excerpts: list[dict]) -> GroundedAnswer:
                 '{"status":"insufficient_evidence","claims":[]}\n'
                 "Use that response even if you know the answer from general knowledge.\n"
                 "Return exactly one JSON object with no Markdown fences or surrounding text.\n"
+                "Example answered response (use source numbers as integers):\n"
+                + json.dumps({
+                    "status": "answered",
+                    "claims": [{
+                        "text": r"The **scaling factor** is $1/\sqrt{d_k}$.",
+                        "source_numbers": [1],
+                    }],
+                })
+                + "\n"
                 "The JSON object must match this schema:\n"
                 + json.dumps(GroundedAnswer.model_json_schema())
             ),
@@ -119,7 +133,17 @@ def generate_answer(question: str, excerpts: list[dict]) -> GroundedAnswer:
 
     print("RAW QWEN OUTPUT:", repr(generated_text), flush=True)
 
-    return GroundedAnswer.model_validate_json(generated_text)
+    # Qwen can emit a single backslash for LaTeX commands inside JSON strings.
+    # Preserve those commands while leaving valid JSON escapes intact.
+    try:
+        return GroundedAnswer.model_validate_json(generated_text)
+    except ValidationError:
+        escaped_text = re.sub(r'\\\\|\\(?=[A-Za-z]{2,})',
+                              lambda match: "\\\\" if len(match[0]) == 1 else match[0],
+                              generated_text)
+        if escaped_text == generated_text:
+            raise
+        return GroundedAnswer.model_validate_json(escaped_text)
 
 
 
@@ -300,7 +324,8 @@ def chat(request: CollectionSearchRequest):
                 status_code=500, detail="The model returned an invalid claim."
             )
         markers = " ".join(f"[{number}]" for number in numbers)
-        answer_lines.append(f"{claim.text.strip()} {markers}")
+        claim_text = " ".join(claim.text.splitlines()).strip()
+        answer_lines.append(f"- {claim_text} {markers}")
 
         for number in numbers:
             passage = sources[number]
@@ -315,7 +340,7 @@ def chat(request: CollectionSearchRequest):
 
     return {
         "status": "answered",
-        "answer": "\n\n".join(answer_lines),
+        "answer": "\n".join(answer_lines),
         "citations": list(citations.values())
     }
 

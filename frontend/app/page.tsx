@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import TypedAnswer from "./typed-answer";
 
 type Paper = {
   paper_id: number;
@@ -251,134 +252,120 @@ export default function Home() {
   }
 
   return (
-    <main>
-      <h1>PaperLens</h1>
+    <main className="workspace">
+      <header className="workspace-header">
+        <h1>PaperLens</h1>
+        <p>Ask questions about research papers and follow answers back to the source.</p>
+      </header>
 
-      <form onSubmit={handleUpload}>
-        <label htmlFor="file">Choose a PDF</label>
-        <input id="file" name="file" type="file" accept=".pdf" required />
-        <button type="submit" disabled={uploading || loadingPapers}>
-          {uploading ? "Uploading and processing…" : "Upload PDF"}
-        </button>
-      </form>
+      <div className="workspace-grid">
+        <aside className="panel library" aria-labelledby="library-title">
+          <h2 id="library-title">Paper library</h2>
+          <div className="field">
+            <label htmlFor="paperId">Active paper</label>
+            <select
+              id="paperId"
+              value={selectedPaperId}
+              onChange={(event) => selectPaper(event.target.value)}
+              disabled={loadingPapers || papers.length === 0}
+            >
+              <option value="" disabled>
+                {loadingPapers ? "Loading papers…" : papers.length ? "Choose a paper" : "No papers available"}
+              </option>
+              {papers.map((paper) => (
+                <option key={paper.paper_id} value={paper.paper_id}>
+                  {paper.filename}
+                </option>
+              ))}
+            </select>
+          </div>
+          {listError && <p role="alert">{listError}</p>}
+          {!loadingPapers && !listError && papers.length === 0 && (
+            <p className="muted">Upload a PDF to get started.</p>
+          )}
 
-      {uploadError && <p role="alert">{uploadError}</p>}
+          <form className="upload-form" onSubmit={handleUpload}>
+            <div className="field">
+              <label htmlFor="file">Add a PDF</label>
+              <input id="file" name="file" type="file" accept=".pdf" required />
+            </div>
+            <button type="submit" disabled={uploading || loadingPapers}>
+              {uploading ? "Processing PDF…" : "Upload PDF"}
+            </button>
+          </form>
+          {uploadError && <p role="alert">{uploadError}</p>}
+          {uploadedPaper && (
+            <p className="muted" role="status">
+              Uploaded {uploadedPaper.filename} · {uploadedPaper.passages_count} passages
+            </p>
+          )}
+        </aside>
 
-      {uploadedPaper && (
-        <p role="status">
-          Uploaded {uploadedPaper.filename} · {uploadedPaper.passages_count}{" "}
-          passages
-        </p>
-      )}
+        <div className="research-tools">
+          <section className="panel" aria-labelledby="ask-title">
+            <h2 id="ask-title">Ask about the paper</h2>
+            <form className="query-form" onSubmit={handleChat}>
+              <div className="field">
+                <label htmlFor="chatQuery">Question</label>
+                <input id="chatQuery" name="query" placeholder="What did the authors find?" required />
+              </div>
+              <button className="primary" type="submit" disabled={!selectedPaperId || chatting}>
+                {chatting ? "Asking…" : "Ask question"}
+              </button>
+            </form>
+            {chatError && <p role="alert">{chatError}</p>}
+            {chatResponse && (
+              <div className="result" aria-live="polite">
+                <h3>{chatResponse.status === "insufficient_evidence" ? "Insufficient evidence" : "Answer"}</h3>
+                <TypedAnswer answer={chatResponse.answer} />
+                {chatResponse.citations.length > 0 && (
+                  <>
+                    <h4>Sources</h4>
+                    <ul className="sources">
+                      {chatResponse.citations.map((citation) => (
+                        <li key={citation.number}>
+                          <a
+                            href={`/api/papers/${citation.paper_id}/pdf#page=${citation.page_number}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            [{citation.number}] {citation.filename}, page {citation.page_number}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
+          </section>
 
-      {listError && <p role="alert">{listError}</p>}
-
-      <form onSubmit={handleSearch}>
-        <label htmlFor="paperId">Paper</label>
-        <select
-          id="paperId"
-          name="paperId"
-          value={selectedPaperId}
-          onChange={(event) => selectPaper(event.target.value)}
-          disabled={loadingPapers || papers.length === 0}
-          required
-        >
-          <option value="" disabled>
-            {loadingPapers ? "Loading papers…" : "Choose a paper"}
-          </option>
-
-          {papers.map((paper) => (
-            <option key={paper.paper_id} value={paper.paper_id}>
-              {paper.filename}
-            </option>
-          ))}
-        </select>
-
-        <label htmlFor="query">Ask about this paper</label>
-        <input id="query" name="query" required />
-
-        <button type="submit" disabled={!selectedPaperId || searching}>
-          {searching ? "Searching…" : "Search"}
-        </button>
-      </form>
-
-      {searchError && <p role="alert">{searchError}</p>}
-
-      {hasSearched && matches.length === 0 && (
-        <p role="status">No passages found.</p>
-      )}
-
-      {matches.length > 0 && (
-        <ul>
-          {matches.map((match) => (
-            <li key={`${match.page_number}-${match.chunk_index}`}>
-              <p>
-                Page {match.page_number} · Distance{" "}
-                {match.cosine_distance.toFixed(3)}
-              </p>
-              <p>{match.content}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <form onSubmit={handleChat}>
-        <label htmlFor="chatPaperId">Paper</label>
-        <select
-          id="chatPaperId"
-          name="paperId"
-          value={selectedPaperId}
-          onChange={(event) => selectPaper(event.target.value)}
-          disabled={loadingPapers || papers.length === 0}
-          required
-        >
-          <option value="" disabled>
-            {loadingPapers ? "Loading papers…" : "Choose a paper"}
-          </option>
-
-          {papers.map((paper) => (
-            <option key={paper.paper_id} value={paper.paper_id}>
-              {paper.filename}
-            </option>
-          ))}
-        </select>
-
-        <label htmlFor="chatQuery">Ask about this paper</label>
-        <input id="chatQuery" name="query" required />
-
-        <button type="submit" disabled={!selectedPaperId || chatting}>
-          {chatting ? "Asking…" : "Ask"}
-        </button>
-      </form>
-
-      {chatError && <p role="alert">{chatError}</p>}
-
-      {chatResponse && (
-        <section>
-          <h2>Answer</h2>
-          <p style={{ whiteSpace: "pre-wrap" }}>{chatResponse.answer}</p>
-
-          {chatResponse.citations.length > 0 && (
-            <>
-              <h3>Sources</h3>
-              <ul>
-                {chatResponse.citations.map((citation) => (
-                  <li key={citation.number}>
-                    <a
-                      href={`/api/papers/${citation.paper_id}/pdf#page=${citation.page_number}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      [{citation.number}] {citation.filename}, page{" "}
-                      {citation.page_number}
-                    </a>
+          <section className="panel" aria-labelledby="search-title">
+            <h2 id="search-title">Find passages</h2>
+            <form className="query-form" onSubmit={handleSearch}>
+              <div className="field">
+                <label htmlFor="query">Topic or phrase</label>
+                <input id="query" name="query" placeholder="e.g. sample selection criteria" required />
+              </div>
+              <button type="submit" disabled={!selectedPaperId || searching}>
+                {searching ? "Searching…" : "Search passages"}
+              </button>
+            </form>
+            {searchError && <p role="alert">{searchError}</p>}
+            {hasSearched && matches.length === 0 && <p role="status">No passages found.</p>}
+            {matches.length > 0 && (
+              <ul className="result passages" aria-label="Matching passages">
+                {matches.map((match) => (
+                  <li key={`${match.page_number}-${match.chunk_index}`}>
+                    <p className="muted">Page {match.page_number} · Distance {match.cosine_distance.toFixed(3)}</p>
+                    <p className="excerpt">{match.content}</p>
                   </li>
                 ))}
               </ul>
-            </>
-          )}
-        </section>
-      )}
+            )}
+          </section>
+        </div>
+      </div>
     </main>
   );
 }
