@@ -443,4 +443,7 @@ PaperLens is built using the following open-source projects:
 - [pypdf](https://github.com/py-pdf/pypdf)
 - [KaTeX](https://katex.org/)
 
-*This application was made with the assistance of ChatGPT, especially during frontend design and implementation.*
+## AI Acknowledgment
+
+OpenAI's ChatGPT and Codex were used to assist with development,
+debugging, and documentation. Esepecially during frontend development and implementation.
