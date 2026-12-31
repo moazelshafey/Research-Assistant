@@ -424,8 +424,9 @@ Both models run locally through the backend. The language model uses CUDA with F
 - Scanned documents require external OCR processing.
 - The web interface supports one active paper at a time.
 - Retrieval is limited to the five closest passages per query.
-- The default Docker Compose configuration requires an NVIDIA GPU.
+- The default Docker Compose configuration requires an NVIDIA GPU. It can be easily configured to run on the CPU.
 - Generated answers may contain inaccuracies. Citations allow users to verify claims against the original document.
+- Local models take around ~5 GiB of space. They are downloaded on the first use.
 
 ## Acknowledgements
 
