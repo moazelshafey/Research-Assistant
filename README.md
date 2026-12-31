@@ -125,7 +125,7 @@ The current Docker Compose configuration reserves one NVIDIA GPU for the backend
 
 Clone the repository and navigate to its root directory.
 
-Optionally, create a `.env` file in the project root to provide a Hugging Face access token.
+Create a `.env` file in the project root to provide a Hugging Face access token.
 
 ```env
 HF_TOKEN=your_huggingface_token
