@@ -131,12 +131,6 @@ Optionally, create a `.env` file in the project root to provide a Hugging Face a
 HF_TOKEN=your_huggingface_token
 ```
 
-Build and start the application.
-
-```bash
-docker compose up --build
-```
-
 To run the application in the background:
 
 ```bash
