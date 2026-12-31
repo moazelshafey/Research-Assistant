@@ -360,7 +360,7 @@ docker compose exec db du -sh /var/lib/postgresql/data
 |---|---|---|
 | `DATABASE_URL` | PostgreSQL connection string | Configured by Docker Compose |
 | `FASTAPI_URL` | Backend URL used by Next.js | `http://backend:8000` |
-| `HF_TOKEN` | Optional Hugging Face access token | Empty |
+| `HF_TOKEN` | Hugging Face access token | Empty |
 
 ### pgAdmin Access
 
@@ -406,23 +406,6 @@ PaperLens/
 ├── compose.yaml
 └── README.md
 ```
-
-## Useful Commands
-
-| Command | Description |
-|---|---|
-| `docker compose up -d` | Start all services |
-| `docker compose up --build -d` | Rebuild and start services |
-| `docker compose ps` | Check service status |
-| `docker compose logs -f` | Follow all service logs |
-| `docker compose logs -f backend` | Follow backend logs |
-| `docker compose restart backend` | Restart the backend |
-| `docker compose down` | Stop and remove containers while preserving volumes |
-| `docker volume ls` | List Docker volumes |
-
-> [!WARNING]
-> Running `docker compose down -v` removes the project's named volumes, including uploaded PDFs, database records, embeddings, and cached models.
-
 ## AI Models
 
 PaperLens uses two open-weight models from the Qwen3 family.
