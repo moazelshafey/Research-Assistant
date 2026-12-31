@@ -63,6 +63,7 @@ services:
     
     volumes:
       - hf_cache:/root/.cache/huggingface
+      - paper_pdfs:/app/pdfs
 
     deploy:
       resources:
@@ -88,3 +89,4 @@ volumes:
   pgdata:
   pgadmin-data:
   hf_cache:
+  paper_pdfs:

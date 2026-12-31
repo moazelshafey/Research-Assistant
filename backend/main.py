@@ -2,6 +2,7 @@ import os
 import psycopg
 import json
 import torch
+import shutil
 from fastapi import FastAPI, HTTPException, UploadFile
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
@@ -13,11 +14,14 @@ from typing import Literal
 from sentence_transformers import SentenceTransformer
 from pydantic import ValidationError
 from transformers import AutoModelForCausalLM, AutoTokenizer
+from pathlib import Path
+from fastapi.responses import FileResponse
 
 
 
 
 MAX_PDF_BYTES = 50 * 1024 * 1024  # 50 MiB
+PDF_DIR = Path("/app/pdfs")
 
 app = FastAPI()
 
@@ -52,7 +56,12 @@ def get_embedding_model():
 def get_chat_model():
     model_id = "Qwen/Qwen3-1.7B"
     tokenizer = AutoTokenizer.from_pretrained(model_id)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    dtype = torch.float16 if device.type == "cuda" else torch.float32
+
     model = AutoModelForCausalLM.from_pretrained(model_id)
+    model.to(device=device, dtype=dtype)
+    print(f"Chat model device: {model.device}", flush=True)
     model.eval()
     return tokenizer, model
 
@@ -176,41 +185,63 @@ def upload_paper(file: UploadFile):
         normalize_embeddings=True,
     )
 
+    PDF_DIR.mkdir(parents=True, exist_ok=True)
+    temp_path = None
+    saved_path = None
+
 
     for passage, vectors in zip(passages, vectors, strict=True):
         passage["embedding"] = vectors.tolist()
 
+    try:
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            register_vector(conn)
 
-    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        register_vector(conn)
-
-        with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO papers (filename) VALUES (%s) RETURNING id",
-                (file.filename,)
-            )
-
-            paper_id = cur.fetchone()[0]
-
-            passage_rows = [
-                (
-                    paper_id, 
-                    passage["page_number"],
-                    passage["chunk_index"],
-                    passage["content"],
-                    Vector(passage["embedding"])
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO papers (filename) VALUES (%s) RETURNING id",
+                    (file.filename,)
                 )
-                for passage in passages
-            ]
 
-            cur.executemany(
-                """
-                INSERT INTO passages (paper_id, page_number, chunk_index, content, embedding)
-                VALUES (%s, %s, %s, %s, %s)
-                """,
-                passage_rows
-            )
+                paper_id = cur.fetchone()[0]
 
+                passage_rows = [
+                    (
+                        paper_id, 
+                        passage["page_number"],
+                        passage["chunk_index"],
+                        passage["content"],
+                        Vector(passage["embedding"])
+                    )
+                    for passage in passages
+                ]
+
+                cur.executemany(
+                    """
+                    INSERT INTO passages (paper_id, page_number, chunk_index, content, embedding)
+                    VALUES (%s, %s, %s, %s, %s)
+                    """,
+                    passage_rows
+                )
+
+                final_path = PDF_DIR / f"{paper_id}.pdf"
+                temp_path = PDF_DIR / f"{paper_id}.pdf.tmp"
+
+                file.file.seek(0)
+                with temp_path.open("wb") as destination:
+                    shutil.copyfileobj(file.file, destination)
+
+                temp_path.replace(final_path)
+                saved_path = final_path\
+
+    except Exception:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+        if saved_path is not None:
+            saved_path.unlink(missing_ok=True)
+        raise
+
+    
     
     return {
         "paper_id": paper_id,
@@ -218,6 +249,14 @@ def upload_paper(file: UploadFile):
         "passages_count": len(passages)
     } 
 
+
+@app.get("/papers/{paper_id}/pdf")
+def get_paper_pdf(paper_id: int):
+    path = PDF_DIR / f"{paper_id}.pdf"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Original PDF not found.")
+
+    return FileResponse(path, media_type="application/pdf")
 
 @app.post("/chat")
 def chat(request: CollectionSearchRequest):
