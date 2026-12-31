@@ -1,6 +1,15 @@
 "use client";
 
-import { useState, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
+
+type Paper = {
+  paper_id: number;
+  filename: string;
+};
+
+type UploadedPaper = Paper & {
+  passages_count: number;
+};
 
 type PassageMatch = {
   page_number: number;
@@ -9,79 +18,159 @@ type PassageMatch = {
   cosine_distance: number;
 };
 
-type UploadPaper = {
-  paper_id: number;
-  filename: string;
-  passages_count: number;
-}
-
 export default function Home() {
-  const [paper, setPaper] = useState<UploadPaper | null>(null);
+  const [papers, setPapers] = useState<Paper[]>([]);
+  const [selectedPaperId, setSelectedPaperId] = useState("");
+  const [uploadedPaper, setUploadedPaper] = useState<UploadedPaper | null>(null);
+  const [loadingPapers, setLoadingPapers] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState("");
-  const [matches, setMatches] = useState<PassageMatch[]>([]);
   const [searching, setSearching] = useState(false);
+  const [matches, setMatches] = useState<PassageMatch[]>([]);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [listError, setListError] = useState("");
+  const [uploadError, setUploadError] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const activeSearch = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadPapers() {
+      try {
+        const response = await fetch("/api/papers", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          throw new Error(`Could not load papers (${response.status}).`);
+        }
+
+        const data: { papers: Paper[] } = await response.json();
+
+        if (!controller.signal.aborted) {
+          setPapers(data.papers);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setListError(
+            error instanceof Error ? error.message : "Could not load papers.",
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingPapers(false);
+        }
+      }
+    }
+
+    void loadPapers();
+
+    return () => {
+      controller.abort();
+      activeSearch.current?.abort();
+    };
+  }, []);
+
+  function selectPaper(paperId: string) {
+    activeSearch.current?.abort();
+    activeSearch.current = null;
+
+    setSelectedPaperId(paperId);
+    setMatches([]);
+    setHasSearched(false);
+    setSearching(false);
+    setSearchError("");
+  }
 
   async function handleUpload(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const formData = new FormData(event.currentTarget);
+    const form = event.currentTarget;
 
     setUploading(true);
-    setError("");
-    setPaper(null);
+    setUploadedPaper(null);
+    setUploadError("");
 
     try {
       const response = await fetch("/api/papers", {
         method: "POST",
-        body: formData,
+        body: new FormData(form),
       });
 
       if (!response.ok) {
-        throw new Error(`Upload failed with status ${response.status}`);
+        throw new Error(`Upload failed (${response.status}).`);
       }
 
-      const uploadPaper: UploadPaper = await response.json();
-      setPaper(uploadPaper);
+      const paper: UploadedPaper = await response.json();
 
-    } catch (err) {
-      setError((err as Error).message);
+      setPapers((currentPapers) => [
+        { paper_id: paper.paper_id, filename: paper.filename },
+        ...currentPapers,
+      ]);
+      setUploadedPaper(paper);
+      selectPaper(String(paper.paper_id));
+      form.reset();
+    } catch (error) {
+      setUploadError(
+        error instanceof Error ? error.message : "Upload failed.",
+      );
     } finally {
       setUploading(false);
     }
   }
+
   async function handleSearch(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const formData = new FormData(event.currentTarget);
-    const paperId = String(formData.get("paperId") ?? "").trim();
     const query = String(formData.get("query") ?? "").trim();
 
-    if (!/^[1-9]\d*$/.test(paperId) || !query) {
-      setError("Enter a positive paper ID and a question.");
+    if (!selectedPaperId || !query) {
+      setSearchError("Choose a paper and enter a question.");
       return;
     }
 
+    activeSearch.current?.abort();
+    const controller = new AbortController();
+    activeSearch.current = controller;
+
     setSearching(true);
-    setError("");
+    setSearchError("");
     setMatches([]);
+    setHasSearched(false);
 
     try {
-      const response = await fetch(`/api/papers/${paperId}/search`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query }),
-      });
+      const response = await fetch(
+        `/api/papers/${encodeURIComponent(selectedPaperId)}/search`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query }),
+          signal: controller.signal,
+        },
+      );
 
       if (!response.ok) {
         throw new Error(`Search failed (${response.status}).`);
       }
 
-      const result = await response.json();
-      setMatches(result.results);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Search failed.");
+      const data: { results: PassageMatch[] } = await response.json();
+
+      if (activeSearch.current === controller) {
+        setMatches(data.results);
+        setHasSearched(true);
+      }
+    } catch (error) {
+      if (activeSearch.current === controller) {
+        setSearchError(
+          error instanceof Error ? error.message : "Search failed.",
+        );
+      }
     } finally {
-      setSearching(false);
+      if (activeSearch.current === controller) {
+        activeSearch.current = null;
+        setSearching(false);
+      }
     }
   }
 
@@ -92,48 +181,69 @@ export default function Home() {
       <form onSubmit={handleUpload}>
         <label htmlFor="file">Choose a PDF</label>
         <input id="file" name="file" type="file" accept=".pdf" required />
-        <button type="submit" disabled={uploading}>
+        <button type="submit" disabled={uploading || loadingPapers}>
           {uploading ? "Uploading and processing…" : "Upload PDF"}
         </button>
       </form>
 
-      {error && <p role="alert">{error}</p>}
+      {uploadError && <p role="alert">{uploadError}</p>}
 
-      {paper && (
-        <p>
-          {paper.filename} · Paper {paper.paper_id} · {paper.passages_count} passages
+      {uploadedPaper && (
+        <p role="status">
+          Uploaded {uploadedPaper.filename} · {uploadedPaper.passages_count} passages
         </p>
       )}
-    <form key={paper?.paper_id ?? "search"} onSubmit={handleSearch}>
-      <label htmlFor="paperId">Paper ID</label>
-      <input
-        id="paperId"
-        name="paperId"
-        type="number"
-        min={1}
-        step={1}
-        defaultValue={paper?.paper_id}
-        required
-      />
 
-      <label htmlFor="query">Ask about this paper</label>
-      <input id="query" name="query" required />
+      {listError && <p role="alert">{listError}</p>}
 
-      <button type="submit" disabled={searching}>
-        {searching ? "Searching…" : "Search"}
-      </button>
-    </form>
+      <form onSubmit={handleSearch}>
+        <label htmlFor="paperId">Paper</label>
+        <select
+          id="paperId"
+          name="paperId"
+          value={selectedPaperId}
+          onChange={(event) => selectPaper(event.target.value)}
+          disabled={loadingPapers || papers.length === 0}
+          required
+        >
+          <option value="" disabled>
+            {loadingPapers ? "Loading papers…" : "Choose a paper"}
+          </option>
 
-    <ul>
-      {matches.map((match) => (
-        <li key={`${match.page_number}-${match.chunk_index}`}>
-          <p>Page {match.page_number} · Distance {match.cosine_distance.toFixed(3)}</p>
-          <p>{match.content}</p>
-        </li>
-      ))}
-    </ul>     
+          {papers.map((paper) => (
+            <option key={paper.paper_id} value={paper.paper_id}>
+              {paper.filename}
+            </option>
+          ))}
+        </select>
+
+        <label htmlFor="query">Ask about this paper</label>
+        <input id="query" name="query" required />
+
+        <button type="submit" disabled={!selectedPaperId || searching}>
+          {searching ? "Searching…" : "Search"}
+        </button>
+      </form>
+
+      {searchError && <p role="alert">{searchError}</p>}
+
+      {hasSearched && matches.length === 0 && (
+        <p role="status">No passages found.</p>
+      )}
+
+      {matches.length > 0 && (
+        <ul>
+          {matches.map((match) => (
+            <li key={`${match.page_number}-${match.chunk_index}`}>
+              <p>
+                Page {match.page_number} · Distance{" "}
+                {match.cosine_distance.toFixed(3)}
+              </p>
+              <p>{match.content}</p>
+            </li>
+          ))}
+        </ul>
+      )}
     </main>
   );
 }
-
-

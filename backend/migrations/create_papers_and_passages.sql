@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS passages (
     page_number integer NOT NULL CHECK (page_number > 0),
     chunk_index integer NOT NULL CHECK (chunk_index >= 0),
     content text NOT NULL CHECK (btrim(content) <> ''),
-    embedding vector(1536) NOT NULL,
+    embedding vector(1024) NOT NULL,
     UNIQUE(paper_id, page_number, chunk_index)
 );
 

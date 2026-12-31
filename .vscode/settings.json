@@ -3,5 +3,6 @@
     {
       "text": "Start with an action verb and keep the subject under 72 characters. Name the main change and the component it affects. Add a short body only when it explains why the change was made or how behavior changed. Base the message on the diff. Do not claim tests passed unless there is evidence."
     }
-  ]
+  ],
+  "python.terminal.useEnvFile": true
 }
