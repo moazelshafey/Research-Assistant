@@ -322,38 +322,6 @@ PaperLens uses named Docker volumes to preserve application data.
 | `hf_cache` | Downloaded AI models | `/root/.cache/huggingface` |
 | `pgadmin-data` | pgAdmin configuration | `/var/lib/pgadmin` |
 
-### Inspect Storage
-
-List Docker volumes.
-
-```bash
-docker volume ls
-```
-
-Check uploaded PDFs.
-
-```bash
-docker compose exec backend ls -lh /app/pdfs
-```
-
-Check PDF storage usage.
-
-```bash
-docker compose exec backend du -sh /app/pdfs
-```
-
-Check downloaded model storage usage.
-
-```bash
-docker compose exec backend du -sh /root/.cache/huggingface
-```
-
-Check database storage usage.
-
-```bash
-docker compose exec db du -sh /var/lib/postgresql/data
-```
-
 ## Configuration
 
 | Environment Variable | Description | Default |
